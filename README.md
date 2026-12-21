@@ -1676,7 +1676,8 @@ proc sql;
         FSC_PARTY_DIM.doing_business_as_name as commercial_name,
         FSC_PARTY_DIM.incorporation_legal_form_type as incorporation_legal_form,
         /* '' as incorporation_legal_form, */
-        FSC_PARTY_DIM.party_identification_id AS incorporation_number,
+        /*FSC_PARTY_DIM.party_identification_id AS incorporation_number,*/
+        coinc.identification_number AS incorporation_number,
         FSC_PARTY_DIM.industry_desc AS business,
         /*FSC_PARTY_DIM.entity_status AS entity_status,
 		FSC_PARTY_DIM.entity_status_date AS entity_status_date,*/
@@ -1704,7 +1705,15 @@ proc sql;
         PRIMARY_ENTITY_NUMBER as party_number, PARTY_IDENT_NUMBER AS
         identification_number, issue_country from core.FSC_PARTY_IDENT_DIM where
         identification_type='PASSP') passport on
-        passport.party_number=FSC_PARTY_DIM.party_number );
+        passport.party_number=FSC_PARTY_DIM.party_number
+        /* Incorporation number, latest COINC record per company */
+        left join ( select PRIMARY_ENTITY_NUMBER as party_number,
+        IDENTIFICATION_NUMBER AS identification_number, ROW_NUMBER() over
+        (partition by PRIMARY_ENTITY_NUMBER order by issue_date desc nulls last)
+        as rn from core.fsc_party_ident_dim where identification_type in
+        ('COINC') and PRIMARY_ENTITY_NUMBER in (select num from
+        "CORE"."COMPANY_NUMBERS") ) coinc on
+        coinc.party_number=FSC_PARTY_DIM.party_number and coinc.rn=1 );
     disconnect from oracle;
 quit;
 %lap(companies query);
@@ -1877,7 +1886,8 @@ proc sql;
         FSC_PARTY_DIM.doing_business_as_name as commercial_name,
         FSC_PARTY_DIM.incorporation_legal_form_type as incorporation_legal_form,
         /* '' as incorporation_legal_form, */
-        FSC_PARTY_DIM.party_identification_id AS incorporation_number,
+        /*FSC_PARTY_DIM.party_identification_id AS incorporation_number,*/
+        coinc.identification_number AS incorporation_number,
         FSC_PARTY_DIM.industry_desc AS business,
         /*FSC_PARTY_DIM.entity_status AS entity_status,
 		FSC_PARTY_DIM.entity_status_date AS entity_status_date,*/
@@ -1914,7 +1924,15 @@ proc sql;
         (partition by PRIMARY_ENTITY_NUMBER order by issue_date desc ) as rand
         from core.fsc_party_ident_dim where identification_type in ('EID') and
         PRIMARY_ENTITY_NUMBER in (select num from "CORE"."PARTY_NUMBERS") ) eid
-        on eid.party_number=FSC_PARTY_DIM.party_number and eid.rand=1 );
+        on eid.party_number=FSC_PARTY_DIM.party_number and eid.rand=1
+        /* Incorporation number, latest COINC record per party */
+        left join ( select PRIMARY_ENTITY_NUMBER as party_number,
+        IDENTIFICATION_NUMBER AS identification_number, ROW_NUMBER() over
+        (partition by PRIMARY_ENTITY_NUMBER order by issue_date desc nulls last)
+        as rn from core.fsc_party_ident_dim where identification_type in
+        ('COINC') and PRIMARY_ENTITY_NUMBER in (select num from
+        "CORE"."PARTY_NUMBERS") ) coinc on
+        coinc.party_number=FSC_PARTY_DIM.party_number and coinc.rn=1 );
     disconnect from oracle;
 quit;
 %lap(persons query);
