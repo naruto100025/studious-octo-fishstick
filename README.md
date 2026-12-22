@@ -1,64 +1,52 @@
-/*========== 1. CHANGE THESE ==========*/
-%let ora_path = your_tns;
-%let ora_user = your_user;
-%let ora_pass = your_password;
-%let schema   = MY_SCHEMA;              /* view owner, uppercase */
-%let view     = MY_VIEW;                /* view name, uppercase  */
-%let outfile  = /your/path/&view..sql;  /* a folder you can write to */
+/*
+ *    Please note this custom autoexec file is being included on compsrv, workspaceserver and batchserver sessions for this tenant.
+ *
+ */
 
-/*========== 2. CONNECT ==========*/
-libname ora oracle path="&ora_path" schema="&schema"
-        user="&ora_user" password="&ora_pass"
-        dbmax_text=32767;
+/*%include "/opt/sas/amluat/config/data/amlcoresrv/ucmacros/goaml/fcf_dbconnect.sas";*/ 
 
-/* Single-quoted versions for Oracle */
-%let schema_q = %sysfunc(quote(&schema,%str(%')));
-%let view_q   = %sysfunc(quote(&view,%str(%')));
+%let tenant=%sysget(SASDEPLOYID);
+%let AMLdbAuth=&tenant.dbAuth;
+%put &AMLdbAuth;
+ 
+/* Path definition */
 
-/*========== 3. GET THE VIEW CODE ==========*/
-%let found = 0;
+%global SAS_CUST_ROOT serverNm;
+%let SAS_CUST_NAME=customer_name;
+%let SAS_CUST_ROOT=/dib/projects/goaml;
 
-proc sql;
-  connect using ora as o;
-  create table work.view_code as
-  select * from connection to o (
-    select owner, view_name, text_length, text
-    from   all_views
-    where  owner = &schema_q
-    and    view_name = &view_q
-  );
-  %let found = &sqlobs;
-  disconnect from o;
-quit;
 
-/*========== 4. WRITE TO LOG AND FILE ==========*/
-%macro write_view;
-  %if &found = 0 %then %do;
-    %put ERROR: &schema..&view was not found, or your Oracle user has no access to it.;
-    %return;
-  %end;
+%put "SAS_CUST_ROOT=&SAS_CUST_ROOT";
 
-  data _null_;
-    set work.view_code;
-    len = lengthn(text);
+/* VI database */
+/* %let POSTGRESSRV = dib-pgfs-dev2-01.postgres.database.azure.com; */
+%let POSTGRESSRV = dib-pgfs-prodsup2-01.postgres.database.azure.com;
+%let POSTGRESDB  = SharedServices;
+%let POSTGRES_AD = PG_amlpgdbrw_authdomain;  
 
-    if text_length > 32767 then
-      put "WARNING: the view is longer than 32767, so the code is cut off. " text_length=;
 
-    /* Log */
-    put "CREATE OR REPLACE VIEW &schema..&view AS";
-    put text $varying32767. len;
 
-    /* File */
-    file "&outfile" lrecl=32767;
-    put "CREATE OR REPLACE VIEW &schema..&view AS";
-    put text $varying32767. len;
-    put ";";
-  run;
+/* IF - SQL Server DB */
+%let AML_DB= oracle;
+/* %let AML_PATH= dibdev01.vsp.sas.com;  */
+%let AML_PATH= dib21au.vsp.sas.com:6660/dibprdsup01.vsp.sas.com;
 
-  %put NOTE: View code saved to &outfile;
-%mend write_view;
 
-%write_view
+/* Schemas and Authentication Domains*/
+%let DB_COREVW_SCHEMA =COREVW;
+%let DB_KC_SCHEMA =kc;
+%let DB_CORE_SCHEMA =CORE;
+/*%let DB_AML_SCHEMA =FCFCORE;*/ 
+%let DB_AML_SCHEMA =CORE;
+%let AUTHDOMAIN_CORE = ora_CORE_authdomain;
+%let AUTHDOMAIN_COREVW = ora_COREVW_authdomain;
+/*%let AUTHDOMAIN_Temp_Tables = FCFCORE;*/
+%let AUTHDOMAIN_Temp_Tables = CORE;
+/* %put &AUTHDOMAIN_ORACLE; */
+%let DB_ARCHIVE_SCHEMA = dibarchive;
+%let AUTHDOMAIN_ARCHIVE = ora_dibarchive;
 
-libname ora clear;
+/*ServerNM*/
+%let serverNm= https://sasamldibstg.ondemand.sas.com/;
+%let source_url = https://sasamldibstg.ondemand.sas.com;
+/* %let serverNm = https://sasamldibuat.ondemand.sas.com; */
