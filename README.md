@@ -1,52 +1,72 @@
-/*
- *    Please note this custom autoexec file is being included on compsrv, workspaceserver and batchserver sessions for this tenant.
- *
- */
+/*========== 1. CHANGE THIS ==========*/
+%let view = MY_VIEW;
 
-/*%include "/opt/sas/amluat/config/data/amlcoresrv/ucmacros/goaml/fcf_dbconnect.sas";*/ 
+/* From your autoexec */
+%let schema  = %upcase(&DB_COREVW_SCHEMA);
+%let view    = %upcase(&view);
+%let outfile = &SAS_CUST_ROOT/&view..sql;
 
-%let tenant=%sysget(SASDEPLOYID);
-%let AMLdbAuth=&tenant.dbAuth;
-%put &AMLdbAuth;
- 
-/* Path definition */
+/*========== 2. CONNECT ==========*/
+libname oravw oracle path="&AML_PATH" schema="&schema"
+        authdomain="&AUTHDOMAIN_COREVW"
+        dbmax_text=32767;
 
-%global SAS_CUST_ROOT serverNm;
-%let SAS_CUST_NAME=customer_name;
-%let SAS_CUST_ROOT=/dib/projects/goaml;
+%let schema_q = %sysfunc(quote(&schema,%str(%')));
+%let view_q   = %sysfunc(quote(&view,%str(%')));
 
+/*========== 3. LIST VIEWS + GET THE CODE ==========*/
+%let found = 0;
 
-%put "SAS_CUST_ROOT=&SAS_CUST_ROOT";
+proc sql;
+  connect using oravw as o;
 
-/* VI database */
-/* %let POSTGRESSRV = dib-pgfs-dev2-01.postgres.database.azure.com; */
-%let POSTGRESSRV = dib-pgfs-prodsup2-01.postgres.database.azure.com;
-%let POSTGRESDB  = SharedServices;
-%let POSTGRES_AD = PG_amlpgdbrw_authdomain;  
+  /* All views in the schema, to find the exact name */
+  create table work.view_list as
+  select * from connection to o (
+    select owner, view_name, text_length
+    from   all_views
+    where  owner = &schema_q
+    order  by view_name
+  );
 
+  create table work.view_code as
+  select * from connection to o (
+    select owner, view_name, text_length, text
+    from   all_views
+    where  owner = &schema_q
+    and    view_name = &view_q
+  );
+  %let found = &sqlobs;
 
+  disconnect from o;
+quit;
 
-/* IF - SQL Server DB */
-%let AML_DB= oracle;
-/* %let AML_PATH= dibdev01.vsp.sas.com;  */
-%let AML_PATH= dib21au.vsp.sas.com:6660/dibprdsup01.vsp.sas.com;
+/*========== 4. WRITE TO LOG AND FILE ==========*/
+%macro write_view;
+  %if &found = 0 %then %do;
+    %put ERROR: &schema..&view was not found. Check the names in WORK.VIEW_LIST.;
+    %return;
+  %end;
 
+  data _null_;
+    set work.view_code;
+    len = lengthn(text);
 
-/* Schemas and Authentication Domains*/
-%let DB_COREVW_SCHEMA =COREVW;
-%let DB_KC_SCHEMA =kc;
-%let DB_CORE_SCHEMA =CORE;
-/*%let DB_AML_SCHEMA =FCFCORE;*/ 
-%let DB_AML_SCHEMA =CORE;
-%let AUTHDOMAIN_CORE = ora_CORE_authdomain;
-%let AUTHDOMAIN_COREVW = ora_COREVW_authdomain;
-/*%let AUTHDOMAIN_Temp_Tables = FCFCORE;*/
-%let AUTHDOMAIN_Temp_Tables = CORE;
-/* %put &AUTHDOMAIN_ORACLE; */
-%let DB_ARCHIVE_SCHEMA = dibarchive;
-%let AUTHDOMAIN_ARCHIVE = ora_dibarchive;
+    if text_length > 32767 then
+      put "WARNING: the view is longer than 32767, so the code is cut off. " text_length=;
 
-/*ServerNM*/
-%let serverNm= https://sasamldibstg.ondemand.sas.com/;
-%let source_url = https://sasamldibstg.ondemand.sas.com;
-/* %let serverNm = https://sasamldibuat.ondemand.sas.com; */
+    /* Log */
+    put "CREATE OR REPLACE VIEW &schema..&view AS";
+    put text $varying32767. len;
+
+    /* File */
+    file "&outfile" lrecl=32767;
+    put "CREATE OR REPLACE VIEW &schema..&view AS";
+    put text $varying32767. len;
+    put ";";
+  run;
+%mend write_view;
+
+%write_view
+
+libname oravw clear;
